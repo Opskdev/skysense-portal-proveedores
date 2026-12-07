@@ -227,18 +227,29 @@
     const {data:ents}=await sb.from("entidades_receptoras").select("rfc,nombre,color,activa,orden").order("orden");
     ENTIDADES=ents||[];
 
-    const {data,error}=await sb.from("vw_facturas_saldo").select(
+    const {data,error}=await traerTodo(()=>sb.from("vw_facturas_saldo").select(
       "id,numero,razon_social,proyecto,moneda,total,total_pagado,saldo,concepto,status,fecha_factura,created_at,enviada_at,receptor_rfc,emisor_rfc"
-    ).neq("status","Borrador").order("fecha_factura",{ascending:false});
+    ).neq("status","Borrador").order("fecha_factura",{ascending:false}));
     if(error){ document.getElementById("nota-criterio").textContent="No fue posible cargar las facturas: "+error.message; return; }
     todasFacturas=data||[];
     await cargarTiemposProceso();
     cargarReporte();
   })();
 
+  async function traerTodo(armar){
+    const PAGINA=1000, filas=[], vistos=new Set();
+    for(let desde=0;;){
+      const {data,error}=await armar().order("id").range(desde,desde+PAGINA-1);
+      if(error) return {data:null,error};
+      if(!data||!data.length) return {data:filas,error:null};
+      data.forEach(r=>{ if(!vistos.has(r.id)){ vistos.add(r.id); filas.push(r); } });
+      desde+=data.length;
+    }
+  }
+
   async function cargarTiemposProceso(){
-    const {data,error}=await sb.from("audit_log").select("entity_id,created_at,detail")
-      .eq("action","STATUS_CHANGE").eq("entity","factura").order("created_at");
+    const {data,error}=await traerTodo(()=>sb.from("audit_log").select("id,entity_id,created_at,detail")
+      .eq("action","STATUS_CHANGE").eq("entity","factura").order("created_at"));
     if(error||!data) return;
     data.forEach(a=>{ if(a.detail&&a.detail.a==="Procesada"&&!tiemposProceso[a.entity_id]) tiemposProceso[a.entity_id]=a.created_at; });
   }
@@ -406,7 +417,7 @@
 <script>
 
 (function(){
-  const VERSION_CARGADA = "2026.12.07-1";
+  const VERSION_CARGADA = "2026.12.07-2";
   const INTERVALO_MS = 60000;
   const CLAVE_INTENTO = "sky_intento_actualizar";
   let barra = null, versionPendiente = null;

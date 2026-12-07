@@ -289,22 +289,22 @@
     await load();
   })();
 
-  async function traerTodosLosPagos(){
-    const PAGINA=1000, filas=[];
-    for(let desde=0;;desde+=PAGINA){
-      const {data,error}=await sb.from("pagos_parciales").select("factura_id,monto")
-        .order("id").range(desde,desde+PAGINA-1);
-      if(error) return {data:filas,error};
-      filas.push(...(data||[]));
-      if(!data||data.length<PAGINA) return {data:filas,error:null};
+  async function traerTodo(armar){
+    const PAGINA=1000, filas=[], vistos=new Set();
+    for(let desde=0;;){
+      const {data,error}=await armar().order("id").range(desde,desde+PAGINA-1);
+      if(error) return {data:null,error};
+      if(!data||!data.length) return {data:filas,error:null};
+      data.forEach(r=>{ if(!vistos.has(r.id)){ vistos.add(r.id); filas.push(r); } });
+      desde+=data.length;
     }
   }
 
   async function load(){
     const [rProf,rFac,rPag]=await Promise.all([
       sb.from("profiles").select("id,full_name,email,company_name,rfc,empresa_rfc,is_active").eq("role","proveedor"),
-      sb.from("facturas").select("id,proveedor_id,razon_social,total,moneda,status,created_at,enviada_at,fecha_estimada_pago,condicion_pago").neq("status","Borrador"),
-      traerTodosLosPagos()
+      traerTodo(()=>sb.from("facturas").select("id,proveedor_id,razon_social,total,moneda,status,created_at,enviada_at,fecha_estimada_pago,condicion_pago").neq("status","Borrador")),
+      traerTodo(()=>sb.from("pagos_parciales").select("id,factura_id,monto"))
     ]);
     if(rProf.error||rFac.error){toast("Error al cargar: "+((rProf.error||rFac.error).message),"err");return;}
     const {data:fichas}=await sb.from("empresas_proveedoras").select("rfc,razon_social,es_extranjero,tax_id,pais,activa");
@@ -604,7 +604,7 @@
 <script>
 
 (function(){
-  const VERSION_CARGADA = "2026.12.07-1";
+  const VERSION_CARGADA = "2026.12.07-2";
   const INTERVALO_MS = 60000;
   const CLAVE_INTENTO = "sky_intento_actualizar";
   let barra = null, versionPendiente = null;

@@ -322,14 +322,25 @@
 
   function go(url){window.location.href=url;}
 
+  async function traerTodo(armar){
+    const PAGINA=1000, filas=[], vistos=new Set();
+    for(let desde=0;;){
+      const {data,error}=await armar().order("id").range(desde,desde+PAGINA-1);
+      if(error) return {data:null,error};
+      if(!data||!data.length) return {data:filas,error:null};
+      data.forEach(r=>{ if(!vistos.has(r.id)){ vistos.add(r.id); filas.push(r); } });
+      desde+=data.length;
+    }
+  }
+
   async function loadFacturas(){
 
-    const {data,error}=await sb.from("facturas").select(`
+    const {data,error}=await traerTodo(()=>sb.from("facturas").select(`
       id,numero,razon_social,folio_fiscal,orden_compra,moneda,monto_sin_iva,total,
       condicion_pago,concepto,status,fecha_factura,created_at,proveedor_id,
       proyecto,iva_tasa,iva_monto,retenciones,total_retenciones,
       documentos(id,tipo,nombre_archivo,size_bytes,deleted,storage_path)
-    `).order("created_at",{ascending:false});
+    `).order("created_at",{ascending:false}));
     if(error){toast("Error: "+error.message,"err");return;}
     facturas=data||[];
     await cargarPagosDeTodas();
@@ -1092,7 +1103,7 @@
 <script>
 
 (function(){
-  const VERSION_CARGADA = "2026.12.07-1";
+  const VERSION_CARGADA = "2026.12.07-2";
   const INTERVALO_MS = 60000;
   const CLAVE_INTENTO = "sky_intento_actualizar";
   let barra = null, versionPendiente = null;
