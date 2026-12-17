@@ -191,6 +191,7 @@
         <div class="step" id="step4"><div class="step-num">4</div>Documentos</div>
       </div>
 
+      <div id="aviso-cierre" style="display:none;margin-bottom:16px;padding:14px 16px;border-radius:10px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.35);border-left:4px solid var(--yellow)"></div>
       <div id="aviso-extranjero" style="display:none;margin-bottom:16px;padding:14px 16px;border-radius:10px;background:rgba(167,139,250,.08);border:1px solid rgba(167,139,250,.3);font-size:12px;line-height:1.6"></div>
     <div id="aviso-rechazo" style="display:none;margin-bottom:16px;padding:14px 16px;border-radius:10px;background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.3);font-size:12px;line-height:1.6;color:var(--text)"></div>
 
@@ -467,6 +468,9 @@
     // El tipo extranjero lo define Compras en la ficha de la empresa
     EXT = p.role==="proveedor" && p.es_extranjero===true;
     if(EXT) await activarModoExtranjero(p);
+
+    CIERRE=await cargarCierre();
+    pintarAvisoCierre();
 
     const params=new URLSearchParams(window.location.search);
     const editId=params.get("edit");
@@ -1065,17 +1069,123 @@
     return ok;
   }
 
+  // ── Cierre fiscal: ventana configurable en configuracion.cierre_registro ──
+  let CIERRE=null;
+  function hoyMX(){
+    return new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City"}).format(new Date());
+  }
+  function fechaLarga(iso,en){
+    if(!iso) return "";
+    return new Date(iso+"T12:00:00").toLocaleDateString(en?"en-US":"es-MX",{day:"numeric",month:"long",year:"numeric"});
+  }
+  async function cargarCierre(){
+    try{
+      const {data}=await sb.from("configuracion").select("value").eq("key","cierre_registro").maybeSingle();
+      const v=data&&data.value;
+      if(!v||!v.desde||!v.hasta) return null;
+      const hoy=hoyMX();
+      return Object.assign({},v,{activo:hoy>=v.desde&&hoy<v.hasta, reabierto:hoy>=v.hasta});
+    }catch(e){ return null; }
+  }
+  function textosCierre(en){
+    const c=CIERRE, ej=c.ejercicio||String(c.desde).slice(0,4), sig=Number(ej)+1;
+    const lim=fechaLarga(c.fecha_limite,en), rea=fechaLarga(c.hasta,en), pag=fechaLarga(c.inicio_pagos,en);
+    if(en) return {
+      titulo:`${ej} fiscal year-end closing`,
+      cuerpo:`Thank you for your partnership throughout this year. Due to our fiscal year-end closing, invoice submission for ${ej} closed on ${lim}. Invoice submission will resume on ${rea}${pag?`, and payments will resume on ${pag}`:""}.`,
+      borrador:`In the meantime, you may enter your information and save it as a draft, then submit it starting ${rea}. Please issue your invoices with a ${sig} date.`,
+      modalTitulo:"Invoice submission is paused",
+      modalCuerpo:`Due to our ${ej} fiscal year-end closing, invoice submission will resume on ${rea}. You may save this information as a draft and submit it starting on that date. Please remember to issue the invoice with a ${sig} date. Thank you for your understanding.`,
+      btnBorrador:"Save as draft", btnCancelar:"Cancel"
+    };
+    return {
+      titulo:`Cierre del ejercicio fiscal ${ej}`,
+      cuerpo:`Agradecemos su colaboración durante este año. Con motivo del cierre fiscal, la recepción de facturas del ejercicio ${ej} concluyó el ${lim}. El registro de nuevas facturas se reanudará el ${rea}${pag?` y los pagos, a partir del ${pag}`:""}.`,
+      borrador:`Mientras tanto, puede capturar su información y guardarla como borrador para enviarla a partir del ${rea}. Le pedimos emitir sus facturas con fecha ${sig}.`,
+      modalTitulo:"Registro de facturas en pausa",
+      modalCuerpo:`Con motivo del cierre fiscal ${ej}, el envío de facturas se reanudará el ${rea}. Puede guardar esta información como borrador y enviarla a partir de esa fecha. Le recordamos que la factura deberá emitirse con fecha ${sig}. Agradecemos su comprensión.`,
+      btnBorrador:"Guardar como borrador", btnCancelar:"Cancelar"
+    };
+  }
+  function htmlAvisoCierre(t,extra){
+    return `<div style="display:flex;gap:14px;align-items:flex-start">
+        <div style="font-size:20px;line-height:1">📅</div>
+        <div style="flex:1">
+          <div style="font-size:13px;font-weight:700;margin-bottom:4px;color:var(--text)">${t.titulo}</div>
+          <div style="font-size:12px;line-height:1.55;color:var(--text-muted)">${t.cuerpo}</div>
+          <div style="font-size:12px;line-height:1.55;color:var(--text-muted);margin-top:4px">${extra||t.borrador}</div>
+        </div>
+      </div>`;
+  }
+
+  function esPrivilegiado(){
+    return !!user && (user.role==="admin"||(user.role==="compras"&&user.is_supercompras===true));
+  }
+  function pintarAvisoCierre(){
+    const el=document.getElementById("aviso-cierre");
+    if(!el) return;
+    if(!CIERRE||!CIERRE.activo){ el.style.display="none"; return; }
+    const t=textosCierre(EXT);
+    const extra=esPrivilegiado()
+      ? `El envío está en pausa para proveedores y Compras. Como ${user.role==="admin"?"Administración":"Supercompras"}, usted puede registrar facturas que hayan sido provisionadas.`
+      : null;
+    el.innerHTML=htmlAvisoCierre(t,extra);
+    el.style.display="block";
+  }
+  function modalPortal(titulo,cuerpo,botones){
+    return new Promise(res=>{
+      const fondo=document.createElement("div");
+      fondo.style.cssText="position:fixed;inset:0;background:rgba(5,12,24,.72);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px";
+      fondo.innerHTML=`<div role="dialog" aria-modal="true" style="max-width:480px;width:100%;background:var(--surface);border:1px solid var(--border);border-top:4px solid var(--yellow);border-radius:14px;padding:24px 24px 20px;box-shadow:0 20px 60px rgba(0,0,0,.45)">
+          <div style="font-size:15px;font-weight:700;margin-bottom:10px;color:var(--text)">${titulo}</div>
+          <div style="font-size:13px;line-height:1.6;color:var(--text-muted);margin-bottom:20px">${cuerpo}</div>
+          <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap">${botones.map((b,i)=>`<button class="btn ${b.clase}" data-i="${i}">${b.texto}</button>`).join("")}</div>
+        </div>`;
+      const cerrar=v=>{ fondo.remove(); document.removeEventListener("keydown",esc); res(v); };
+      const esc=e=>{ if(e.key==="Escape") cerrar(null); };
+      fondo.addEventListener("click",e=>{
+        if(e.target===fondo) return cerrar(null);
+        const b=e.target.closest("button[data-i]"); if(b) cerrar(botones[+b.dataset.i].valor);
+      });
+      document.addEventListener("keydown",esc);
+      document.body.appendChild(fondo);
+      const prim=fondo.querySelector(".btn-accent"); if(prim) prim.focus();
+    });
+  }
+  async function confirmarFechaEjercicio(){
+    if(!CIERRE||!CIERRE.reabierto) return true;
+    const f=String(document.getElementById("fecha_factura").value||"");
+    const ej=String(CIERRE.ejercicio||String(CIERRE.desde).slice(0,4));
+    if(!f||f.slice(0,4)>ej) return true;
+    const en=EXT, sig=Number(ej)+1, lim=fechaLarga(CIERRE.fecha_limite,en);
+    const r=await modalPortal(
+      en?`Invoice dated ${ej}`:`Factura con fecha ${ej}`,
+      en?`The issue date of this invoice corresponds to ${ej}. Under our fiscal closing schedule, invoices received after ${lim} must be issued with a ${sig} date, so its payment may not proceed. We recommend requesting a new invoice dated ${sig}.`
+        :`La fecha de emisión de esta factura corresponde a ${ej}. De acuerdo con el calendario de cierre fiscal, las facturas recibidas después del ${lim} deben emitirse con fecha ${sig}, por lo que su pago podría no proceder. Le sugerimos solicitar la emisión de una nueva factura con fecha ${sig}.`,
+      [{texto:en?"Review invoice":"Revisar factura",clase:"btn-ghost",valor:false},
+       {texto:en?"Submit anyway":"Enviar de todas formas",clase:"btn-accent",valor:true}]);
+    return r===true;
+  }
+
   async function guardarBorrador(){
 
     await guardar(false);
   }
 
   async function enviarFactura(){
+    if(CIERRE&&CIERRE.activo&&!esPrivilegiado()&&(!editMode||esBorrador)){
+      const t=textosCierre(EXT);
+      const r=await modalPortal(t.modalTitulo,t.modalCuerpo,
+        [{texto:t.btnCancelar,clase:"btn-ghost",valor:false},{texto:t.btnBorrador,clase:"btn-accent",valor:true}]);
+      if(r===true) await guardarBorrador();
+      return;
+    }
     if(!validarFormulario()){toast("Completa todos los campos requeridos","err");return;}
     const concepto=document.getElementById("concepto").value;
     const requeridos=docsDelConcepto(concepto).map(d=>d.id);
     const faltantes=requeridos.filter(r=>!archivos[r]);
     if(faltantes.length>0){toast("Faltan documentos: "+faltantes.map(f=>f.replace("_"," ")).join(", "),"err");return;}
+    if((!editMode||esBorrador) && !(await confirmarFechaEjercicio())) return;
     await guardar(true);
   }
 
@@ -1232,6 +1342,7 @@
 
   function mensajeAmable(msg){
     const m=String(msg);
+    if(m.includes("cierre fiscal")) return m;
     if(m.includes("idx_facturas_folio_unico")||m.includes("folio_fiscal"))
       return "Este folio fiscal (UUID) ya está registrado en el portal. Revisa si la factura ya fue capturada antes.";
     if(m.includes("facturas_numero_key"))
@@ -1664,7 +1775,7 @@
 <script>
 
 (function(){
-  const VERSION_CARGADA = "2026.12.07-2";
+  const VERSION_CARGADA = "2026.12.16-1";
   const INTERVALO_MS = 60000;
   const CLAVE_INTENTO = "sky_intento_actualizar";
   let barra = null, versionPendiente = null;

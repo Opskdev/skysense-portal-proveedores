@@ -1936,8 +1936,8 @@
       <div style="font-size:10px;text-transform:uppercase;color:var(--text-dim);font-weight:600;margin-bottom:6px">${titulo}</div>${cuerpo}</div>`;
     const est=[{n:'Pendiente',c:'#818CF8'},{n:'En Revisión',c:'#FCD34D'},{n:'Procesada',c:'#34D399'}];
     let html=est.map(e=>{
-      const lista=data.filter(f=>f.status===e.n);
-      return tarjeta(e.n+(e.n==='Procesada'?' <span style="text-transform:none;font-weight:400">(saldo)</span>':''),e.c,
+      const lista=data.filter(f=>f.status===e.n&&tieneSaldoVivo(f));
+      return tarjeta(e.n+(e.n==='Procesada'?' <span style="text-transform:none;font-weight:400">(con saldo)</span>':''),e.c,
         linea(lista,'MXN',e.c)+linea(lista,'USD',e.c));
     }).join('');
 
@@ -2009,7 +2009,7 @@
 <script>
 
 (function(){
-  const VERSION_CARGADA = "2026.12.07-2";
+  const VERSION_CARGADA = "2026.12.16-1";
   const INTERVALO_MS = 60000;
   const CLAVE_INTENTO = "sky_intento_actualizar";
   let barra = null, versionPendiente = null;
